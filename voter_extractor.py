@@ -1751,7 +1751,7 @@ def natural_key(s):
 
 def fmt_time(seconds):
     mins, secs = int(seconds // 60), int(seconds % 60)
-    return f"{mins} মিনিট {secs} সেকেন্ড" if mins else f"{secs} সেকেন্ড"
+    return f"{mins} min {secs} sec" if mins else f"{secs} sec"
 
 
 def find_voters_zip():
@@ -1971,7 +1971,7 @@ def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_ch
     """ ZIP প্রসেস করে ইউনিক রেকর্ডের তালিকা ফেরত দেয়। limit>0 হলে প্রথম কয়েকটি PDF টেস্ট করে। """
     global _PROG_CB
     if not zipfile.is_zipfile(src_path):
-        print(f"{C_RED}❌ সঠিক ZIP ফাইল নয়: {src_path}{C_RESET}")
+        print(f"{C_RED}[Error] Not a valid ZIP file: {src_path}{C_RESET}")
         return [], [os.path.basename(src_path)], []
     has_nested, pdf_files, disp_map = zip_pdf_plan(src_path)
     if has_nested:
@@ -1989,7 +1989,7 @@ def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_ch
     total = len(pdf_files)
     pdf_total[0] = total
     if total == 0:
-        print(f"{C_YELLOW}⚠️ ZIP এর ভেতরে কোনো .pdf ফাইল পাওয়া যায়নি।{C_RESET}")
+        print(f"{C_YELLOW}[Warning] No .pdf files found inside the ZIP.{C_RESET}")
         return [], [], [os.path.basename(src_path)]
 
     try:
@@ -2166,11 +2166,11 @@ def main():
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     logging.getLogger("PyPDF2").setLevel(logging.ERROR)
 
-    ap = argparse.ArgumentParser(description="ভোটার তালিকা PDF → JSON (ভাংগা লেখা মুক্ত)")
-    ap.add_argument("--zip", help="নির্দিষ্ট ZIP ফাইলের পথ (যেমন /storage/emulated/0/ভোটার লিস্ট /যশোর-৬.zip)")
-    ap.add_argument("--out", help="আউটপুট ফোল্ডার (ডিফল্ট: ZIP ফাইলের পাশের output ফোল্ডার)")
-    ap.add_argument("--limit", type=int, default=0, help="শুধু প্রথম N টি PDF প্রসেস করুন (টেস্টের জন্য)")
-    ap.add_argument("--strict", action="store_true", help="অসংশোধনযোগ্য ভangsা/খালি ফিল্ডে '-' বসিয়ে suspect শূন্য করুন")
+    ap = argparse.ArgumentParser(description="Voter list PDF to JSON")
+    ap.add_argument("--zip", help="path of a specific ZIP file")
+    ap.add_argument("--out", help="output folder (default: the output folder next to the ZIP)")
+    ap.add_argument("--limit", type=int, default=0, help="process only the first N PDFs (for testing)")
+    ap.add_argument("--strict", action="store_true", help="put '-' in fields that cannot be fixed")
     args = ap.parse_args()
     if args.strict:
         os.environ["VOTER_STRICT"] = "1"
@@ -2183,8 +2183,8 @@ def main():
         os.listdir('.')
     except PermissionError:
         print("\n" + f"{C_RED}" + "!"*60 + f"{C_RESET}")
-        print(f"{C_RED}[Error] পারমিশন এরর: এই অ্যাপটির ফোনে ফাইল রিড করার অনুমতি নেই।{C_RESET}")
-        print(f"{C_YELLOW}Settings -> Apps -> Pydroid 3 -> Permissions-এ গিয়ে 'Files' পারমিশন Allow করুন।{C_RESET}")
+        print(f"{C_RED}[Error] Permission error: no permission to read files.{C_RESET}")
+        print(f"{C_YELLOW}Termux: run  termux-setup-storage  and tap Allow.  Pydroid: Settings -> Apps -> Pydroid 3 -> Permissions -> Files.{C_RESET}")
         print(f"{C_RED}" + "!"*60 + f"{C_RESET}")
         sys.exit(1)
 
@@ -2193,11 +2193,11 @@ def main():
         zip_path = os.path.abspath(args.zip)
     else:
         if args.zip:
-            print(f"{C_YELLOW}[Warning] '{args.zip}' পাওয়া যায়নি — স্বয়ংক্রিয়ভাবে খোঁজা হচ্ছে...{C_RESET}")
+            print(f"{C_YELLOW}[Warning] '{args.zip}' not found - searching automatically...{C_RESET}")
         zip_path = find_voters_zip() or find_any_zip()
     if not zip_path:
-        print(f"\n{C_RED}[Error] কোনো ZIP ফাইল পাওয়া যায়নি।{C_RESET}")
-        print(f"{C_YELLOW}--zip /path/to/file.zip দিয়ে পথটি দিন, অথবা 'voters.zip' নামে Internal Storage/Votar ফোল্ডারে রাখুন।{C_RESET}")
+        print(f"\n{C_RED}[Error] No ZIP file found.{C_RESET}")
+        print(f"{C_YELLOW}Use --zip /path/to/file.zip, or put 'voters.zip' in Internal Storage/Votar.{C_RESET}")
         sys.exit(1)
 
     # ডিফল্ট: voters.zip যে ফোল্ডারে আছে তার ভেতরে "output" ফোল্ডারে সেভ হবে (--out দিলে সেই ফোল্ডারে)
@@ -2207,7 +2207,7 @@ def main():
         out_dir = os.path.join(pick_output_dir(zip_path), "output")
     os.makedirs(out_dir, exist_ok=True)
     if args.strict:
-        print(f"{C_YELLOW}STRICT MODE: অসংশোধনযোগ্য ভাঙা/খালি ফিল্ডে '-' বসানো হবে।{C_RESET}")
+        print(f"{C_YELLOW}STRICT MODE: unfixable/empty fields will be set to '-'.{C_RESET}")
 
     suspects, bad_chars = [], {}
     glyph_imgs, glyph_tried = {}, collections.Counter()
@@ -2219,19 +2219,19 @@ def main():
                                                     limit=args.limit)
     except Exception as e:
         logging.error(f"Error reading ZIP file: {e}", exc_info=True)
-        print(f"\n{C_RED}[Error] ZIP ফাইলটি রিড করতে ব্যর্থ হয়েছে: {e}{C_RESET}")
+        print(f"\n{C_RED}[Error] Failed to read the ZIP file: {e}{C_RESET}")
         sys.exit(1)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         gc.collect()
 
-    print(f"\n{C_GREEN}কাজ শেষ হয়েছে।{C_RESET} ডাটা সেভ হচ্ছে...")
+    print(f"\n{C_GREEN}Finished.{C_RESET} Saving data...")
     write_json(os.path.join(out_dir, OUTPUT_NAME), all_records)
-    print(f"{C_GREEN}📁 সেভ হয়েছে:{C_RESET} {C_YELLOW}{os.path.join(out_dir, OUTPUT_NAME)}{C_RESET}")
+    print(f"{C_GREEN}[Saved]{C_RESET} {C_YELLOW}{os.path.join(out_dir, OUTPUT_NAME)}{C_RESET}")
     rows = [
-        [(" কাজ শেষ হয়েছে।", C_GREEN + C_BOLD)],
-        [(" [সফল] ", C_GREEN), (f"মোট {len(all_records)}টি ইউনিক ডাটা সেভ হয়েছে।", None)],
-        [(f" ফাইল: {OUTPUT_NAME}", C_YELLOW)],
+        [(" FINISHED", C_GREEN + C_BOLD)],
+        [(" [OK] ", C_GREEN), (f"{len(all_records):,} unique records saved", None)],
+        [(f" File: output/{OUTPUT_NAME}", C_YELLOW)],
     ]
 
     # suspect_report.txt সবসময় তৈরি হয় (সন্দেহজনক না থাকলেও) — নতুন PDF এর ভুল ধরার জন্য
@@ -2239,9 +2239,9 @@ def main():
         with open(os.path.join(out_dir, "suspect_report.txt"), "wb") as f:
             f.write(build_report(suspects, bad_chars, len(all_records), pdf_total[0]))
         if suspects:
-            rows.append([(" [সন্দেহজনক] ", C_YELLOW), (f"{len(suspects)}টি লেখা → suspect_report.txt", None)])
+            rows.append([(" [SUSPECT] ", C_YELLOW), (f"{len(suspects)} items -> suspect_report.txt", None)])
         else:
-            rows.append([(" [সন্দেহজনক] ", C_GREEN), ("কোনো ভুল লেখা নেই → suspect_report.txt", None)])
+            rows.append([(" [SUSPECT] ", C_GREEN), ("none found -> suspect_report.txt", None)])
     except Exception as re_:
         logging.error(f"suspect_report লেখা যায়নি: {re_}", exc_info=True)
     if glyph_imgs:
@@ -2249,22 +2249,22 @@ def main():
             png = build_glyph_sheet(glyph_imgs, {c: v[0] for c, v in bad_chars.items()})
             with open(os.path.join(out_dir, "unknown_glyphs.png"), "wb") as f:
                 f.write(png)
-            rows.append([(" [গ্লিফ] ", C_YELLOW), (f"অজানা {len(glyph_imgs)}টি অক্ষর → unknown_glyphs.png", None)])
+            rows.append([(" [GLYPH] ", C_YELLOW), (f"{len(glyph_imgs)} unknown chars -> unknown_glyphs.png", None)])
         except Exception as ge:
             logging.warning(f"গ্লিফ-শিট: {ge}")
     if empty:
-        rows.append([(" [ডাটা নেই] ", C_YELLOW), (f"{len(empty)}টি PDF থেকে কিছু পাওয়া যায়নি", None)])
+        rows.append([(" [EMPTY] ", C_YELLOW), (f"{len(empty)} PDFs gave no data", None)])
     if failed:
-        rows.append([(" [ব্যর্থ] ", C_RED), (f"{len(failed)}টি PDF ব্যর্থ হয়েছে", None)])
+        rows.append([(" [FAILED] ", C_RED), (f"{len(failed)} PDFs failed", None)])
 
     elapsed_time = time.time() - start_time
     mins = int(elapsed_time // 60)
     secs = int(elapsed_time % 60)
-    t_txt = f"{mins} মিনিট {secs} সেকেন্ড" if mins > 0 else f"{secs} সেকেন্ড"
-    rows.append([(" [সময়] ", C_GREEN), (f"মোট সময় লেগেছে: {t_txt}", None)])
+    t_txt = f"{mins} min {secs} sec" if mins > 0 else f"{secs} sec"
+    rows.append([(" [TIME] ", C_GREEN), (f"Total time: {t_txt}", None)])
     print()
     print_box(rows)
-    for lst, col, tag in ((empty, C_YELLOW, "ডাটা পাওয়া যায়নি"), (failed, C_RED, "ব্যর্থ")):
+    for lst, col, tag in ((empty, C_YELLOW, "EMPTY"), (failed, C_RED, "FAILED")):
         if lst:
             print(f"{col}[{tag}] {', '.join(nice_name(x) for x in lst[:10])}{C_RESET}")
 
