@@ -129,11 +129,10 @@ cd ~/pdf-ocr-tools- && python voter_extractor.py
 
 ## 📤 ফলাফল কোথায় পাবেন?
 
-`voters.zip` যে ফোল্ডারে আছে, ফলাফলও সেখানেই তৈরি হবে (`Votar` ফোল্ডার) 🎉
+ফলাফল তৈরি হয় যে ফোল্ডার থেকে টুল চালান, তার ভেতরের **`voter_output`** ফোল্ডারে 🎉
 
 ```text
-📁 Votar/
-├── 📦 voters.zip            (আপনার মূল ফাইল)
+📁 ~/pdf-ocr-tools-/voter_output/
 ├── 🧾 voters.json           ✅ ভোটারদের সব রেকর্ড
 ├── 📝 suspect_report.txt    ⚠️ সন্দেহজনক / ভুল হতে পারে এমন লেখা
 └── 🖼️ unknown_glyphs.png    🔎 অজানা অক্ষরের ছবি (থাকলে)
@@ -141,6 +140,30 @@ cd ~/pdf-ocr-tools- && python voter_extractor.py
 
 | ফাইল | কাজ |
 |------|-----|
+| 🧾 `voters.json` | PDF থেকে পাওয়া সব রেকর্ড (প্রতিটিতে `serial_no` ক্রমিক নং আছে) |
+| 📝 `suspect_report.txt` | সন্দেহজনক লেখার রিপোর্ট |
+| 🖼️ `unknown_glyphs.png` | অজানা অক্ষরের ছবি (শুধু প্রয়োজন হলে তৈরি হয়) |
+
+ফোনের ফাইল ম্যানেজারে নিতে চাইলে কপি করুন:
+
+```bash
+cp -r ~/pdf-ocr-tools-/voter_output ~/storage/shared/Votar/
+```
+
+---
+
+## 🎛️ বাড়তি অপশন
+
+| কাজ | কমান্ড |
+|-----|--------|
+| 📦 নির্দিষ্ট ZIP চালানো | `python voter_extractor.py --zip ~/storage/shared/Votar/যশোর-৬.zip` |
+| 📁 আউটপুট অন্য ফোল্ডারে | `python voter_extractor.py --out ~/storage/shared/Votar/output` |
+| 🧪 টেস্ট (শুধু প্রথম ১০টি PDF) | `python voter_extractor.py --limit 10` |
+| 🧹 ভাঙা লেখার জায়গায় `-` বসানো | `python voter_extractor.py --strict` |
+
+> 💡 `voters.zip` না থাকলে টুল `Votar` বা `ভোটার লিস্ট` ফোল্ডারের প্রথম ZIP নিজে থেকে খুঁজে নেয়। একাধিক অপশন একসাথে দেওয়া যায়।
+
+------|-----|
 | 🧾 `voters.json` | PDF থেকে পাওয়া সব রেকর্ড |
 | 📝 `suspect_report.txt` | সন্দেহজনক লেখার রিপোর্ট |
 | 🖼️ `unknown_glyphs.png` | অজানা অক্ষরের ছবি (শুধু প্রয়োজন হলে তৈরি হয়) |

@@ -1,4 +1,4 @@
-import os, re, json, logging, gc, unicodedata, sys, zipfile, io, time, collections
+import os, re, json, logging, gc, unicodedata, sys, zipfile, io, time, collections, argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 try:
@@ -348,13 +348,13 @@ VOTER_NO_PATTERNS = [
     re.compile(r'আইডি\s*[:|—|ঃ|-]\s*([0-9০-৯]{10,17})'),
     re.compile(r'চোটাে\sনং\s[:|—|ঃ|-]\s*([0-9০-৯]{10,17})'),
     re.compile(r'মোোটাে\sনং\s[:|—|ঃ|-]\s*([0-9০-৯]{10,17})'),
-    re.compile(r'ভোটার\s*[:-|ঃ]\s*([0-9০-৯]{10,17})'),
+    re.compile(r'ভোটার\s*[:\-|ঃ]\s*([0-9০-৯]{10,17})'),
 ]
 FALLBACK_VOTER_RE = re.compile(r'([0-9০-৯]{10,15})')
 
 NAME_PATS = [re.compile(p) for p in [
-    r'নাম\s*[:|—|ঃ|-]\s*(.+)', 
-    r'নাম\s+(.+)'
+    r'(?<![\u0980-\u09FF])নাম\s*[:|—|ঃ|-]\s*(.+)', 
+    r'(?<![\u0980-\u09FF])নাম\s+(.+)'      # 'সুনাম' এর ভেতরের 'নাম' ধরা হবে না
 ]]
 FATHER_PATS = [re.compile(p) for p in [
     r'পিতা\s*[:|—|ঃ|-]\s*(.+)', 
@@ -411,7 +411,7 @@ HEADER_REGEXES = {
     "ward": [
         re.compile(r'\(\s*(?:ইউনিয়ন|ইউিনয়ন|ইউনিয়ন|ইউনিয়ণ)\s*পরিষদের\s*জন্য\s*\)\s*[:ঃ\-—–_=\s]*\n*\s*([০-৯\d]+)', re.IGNORECASE),
         re.compile(r'(?:ওয়ার্ড|ওয়ার্ড|ওরাড|ওযাড|ওয়াড|য়াড|ওয়াডরূ|য়াডরূ|রোওয়ার্ড|রোওয়াড|রোওয়াডরূ|ওয়াড|য়াড|word|ward|物理|রো组织|রোورد)\s*(?:নম্বর|নমর|নম্বররূ)?\s*(?:\(\s*(?:ইউনিয়ন|ইউিনয়ন|ইউনিয়ন|ইউনিয়ণ)\s*পরিষদের\s*জন্য\s*\))?\s*[:ঃ\-—–_=\s]*\n*\s*([০-৯\d]+)', re.IGNORECASE),
-        re.compile(r'(?:ওয়ার্ড|物理|ওয়াড|য়াড|ওয়াডরূ|য়াডরূ|রোওয়ার্ড|রো组织|রোড)\s*(?:নং|নম্বর)?\s*[:ঃ\-—–_=\s]*\n*\s*([০-৯\d]+)', re.IGNORECASE),
+        re.compile(r'(?:ওয়ার্ড|物理|ওয়াড|য়াড|ওয়াডরূ|য়াডরূ|রোওয়ার্ড|রো组织)\s*(?:নং|নম্বর)?\s*[:ঃ\-—–_=\s]*\n*\s*([০-৯\d]+)', re.IGNORECASE),
         re.compile(r'\bWard\s*(?:No|no|Num|num)?\.?\s*[:ঃ\-—–_=\s]*\n*\s*([০-৯\d]+)', re.IGNORECASE)
     ]
 }
@@ -662,6 +662,24 @@ def suspect_reasons(text):
 # রিপোর্টে ধরা পড়া ভুল শব্দ — সব ধাপ শেষে যে রূপে বের হয়, সেই রূপ → সঠিক রূপ।
 # (একই ফন্ট-কোড পেজ ভেদে আলাদা অক্ষর বোঝায়, তাই আগে শব্দ ধরে, তারপর নিরাপদ নিয়ম।)
 POST_FIXES = {
+    # --- ২৭২টি zip-এর ১টি করে PDF যাচাই করে ধরা পড়া গ্লিফ (উৎস PDF-এ ◌ ফাঁকা গ্লিফ আছে) ---
+    'চুĹাবালা': 'চুয়াবালা',      # চট্টগ্রাম-২: মাতা: চুĹাবালা বড়ুয়ি
+    'কুĹা': 'কুয়া',             # বাগেরহাট-৩: মাতা: কুĹা ইজেরদার
+    'ল্বেুখালী': 'লেবুখালী',      # পটুয়াখালী-১: ঠিকানা (একই PDF-এ ৩০০ বার 'লেবুখালী' আছে)
+    'সাবান ফেিক্টগলি': 'সাবান ফ্যাক্টরির গলি',  # ঢাকা-৪ (একই PDF-এ ২০০+ বার 'সাবান ফ্যাক্টরীর গলি')
+    # --- ১,৩৬০ PDF-এর বাড়তি যাচাই থেকে (একই PDF-এর অন্য রেকর্ডে সঠিক বানান দেখে) ---
+    'অেষা': 'আয়েশা',                         # খুলনা-২ (একই PDF-এ 'আয়েশা' ২ বার)
+    'অেċষা': 'আয়েশা',                       # একই ভুলের কাঁচা গ্লিফ রূপ (ċ)
+    'ইলেিক্টষীয়ান': 'ইলেক্ট্রিশিয়ান',           # চট্টগ্রাম-২
+    'শাৃয়ের': 'শায়ের',                       # চট্টগ্রাম-২ (পাশের রেকর্ডে 'শায়ের')
+    'ওেয়হদর': 'ওয়াহেদর',                     # চট্টগ্রাম-৬ (পাশের রেকর্ডে 'ওয়াহেদর')
+    'ইসমাইৈ': 'ইসমাইল',                       # চট্টগ্রাম-৮
+    'সৈয়দপুে': 'সৈয়দপুর',                    # চট্টগ্রাম-৪ (পাশের শব্দ 'সৈয়দপুর')
+    'পাুড়া': 'পাড়া',                         # ঢাকা-৫ (পাশের রেকর্ডে 'পাড়া')
+    'চা”া': 'চান',                             # ঢাকা-১৫ (একই PDF-এ 'চান' ৩০ বার)
+    'সুিক্ট': 'সুইটি',                         # দিনাজপুর-২ (একই PDF-এ 'সুইটি' ২ বার)
+    'ভুেটট্রার': 'ভুট্টুর',                    # ঢাকা-৭ (একই PDF-এ 'ভুট্টুর' ১৬ বার)
+    'এেপ্রাচ': 'এ্যাপ্রোচ',                    # রংপুর-৩ (পাশের রেকর্ডে 'এ্যাপ্রোচ')
     # --- আগের সংশোধন ---
     'দুলালা বাদ': 'দুলালাবাদ', 'হাকানী': 'হাক্কানী', 'চাক\u25a1?রী': 'চাকুরী', 'ডাক\u25a1?তার': 'ডাক্তার',
     'ইন্জিয়ার': 'ইঞ্জিনিয়ার', 'বিল্লিং': 'বিল্ডিং', 'ওয়াক সপ': 'ওয়ার্কশপ', 'সংলপ্ন': 'সংলগ্ন',
@@ -752,6 +770,17 @@ _POST_FIX_KEYS = {re.sub(r"\s+", " ", k): v for k, v in POST_FIXES.items()}
 _CL = r"[\u0995-\u09B9](?:\u09CD[\u0995-\u09B9])+"           # যুক্তাক্ষর (ক্ট, ন্দ্র ...)
 _VS = "\u09BE-\u09CC\u09C3\u09C4"                              # স্বরচিহ্ন
 POST_RULES = [
+    # ---- একের পর এক দুটি স্বরচিহ্ন (২৭২টি zip-এর নমুনা থেকে প্রমাণিত) ----
+    (r"া(?=ৌ)", ""),           # ফেরদাৌস → ফেরদৌস (া+ৌ বাংলায় বৈধ নয়)
+    (r"ি(?=ো)", ""),           # ছিোট → ছোট
+    (r"ৈ(?=ৌ)", ""),           # চৈৌকিদার → চৌকিদার
+    (r"ে(?=ু)", ""),           # সেুগন → সুগন, জন্দেুস্বর → জন্দুস্বর
+    (r"(?<=ু)া", ""),          # চুাবালা → চুবালা (ফাঁকা গ্লিফ বাদ হওয়ার পর)
+    (r"া(?=ু)", ""),           # পাুড়া → পাড়া (আকারের পরে উকার বৈধ নয়)
+    (r"(?<=/)\ি", ""),         # ৫২/িএ → ৫২/এ
+    (r"রোি(?=-)", "রোড"),      # রোি-১ → রোড-১
+    (r"র(?:[ \t]*র){2,}", "র"),# মাজেদা বেগম র ররররর → ... বেগম র (উৎস PDF-এ একই অক্ষর বারবার)
+    (r"ক{5,}", "ক"),           # কককককককক → ক (উৎস PDF-এ ভangsা ঠিকানা)
     (r"পি\x95[\u0980-\u09FF]ম", "পশ্চিম"),                                        # পশ্চিম (তৃতীয় অক্ষর বদলায়)
     (r"\x87(?=ঞ্)", ""),                                                          # স\x87ঞ্জয় → সঞ্জয়
     # যে অক্ষর কোন কোন জায়গায় কী বোঝায় তা প্রমাণ হয়েছে — শুধু সেই জায়গায় নিয়ম
@@ -908,15 +937,89 @@ def advanced_bangla_cleaner(text):
 
     return text
 
+# ============================================================================
+# চূড়ান্ত নিরাপত্তা স্তর: আউটপুটে কোনো ভাংগা/অজানা অক্ষর যেন না আসে
+# ============================================================================
+_ZW_CHARS = "\u200b\u200c\u200d\u2060\ufeff\u00ad"
+_GARBAGE_CHARS = frozenset("\u25CC\u25A1\uFFFC\uFFFD\uFFFE\uFFFF")
+_ZW_DELETE = dict.fromkeys(map(ord, _ZW_CHARS))
+
+def _is_output_char_ok(ch):
+    """ আউটপুটে যে অক্ষরগুলো বৈধ (বাংলা, বাংলা/ইংরেজি অঙ্ক ও সাধারণ চিহ্ন) """
+    o = ord(ch)
+    if 0x0980 <= o <= 0x09FF:          # বাংলা বর্ণ, স্বরচিহ্ন ও অঙ্ক
+        return True
+    if ch.isdigit() or ch.isspace():
+        return True
+    return ch in _OK_PUNCT
+
+
+def _strip_garbage_chars(text):
+    """ অদৃশ্য, কন্ট্রোল, PUA, replacement-character ও ফন্ট-প্লেসহোল্ডার বাদ """
+    out = []
+    for ch in text:
+        o = ord(ch)
+        if ch in _ZW_CHARS or ch in _GARBAGE_CHARS:
+            continue
+        if o < 0x20 and ch not in "\n\t":
+            continue
+        if 0x7F <= o <= 0x9F:                        # C1 কন্ট্রোল (pypdf অনেক সময় এমন দেয়)
+            continue
+        if 0xE000 <= o <= 0xF8FF:                    # Private Use Area
+            continue
+        if 0xF0000 <= o <= 0xFFFFD or 0x100000 <= o <= 0x10FFFD:
+            continue
+        if not _is_output_char_ok(ch):               # বাংলা নয় এমন অজানা অক্ষর
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
+# একা স্বরচিহ্ন/হসন্ত/নুকতা — শব্দের শুরু বা শেষে থাকলে ভাংগা লেখা বলে ধরা হয়
+_RX_LEADING_MARKS = re.compile(r'(?m)(?:^|(?<=[\s,;:("]))[\u0981-\u0983\u09BC\u09BE-\u09CC\u09CD\u09D7]+')
+# শেষের স্বরচিহ্ন (ি, ী, ু, ূ...) ও বিসর্গ (ঃ) বৈধ — যেমন 'বাড়ি', 'মোঃ', 'মোছাঃ'।
+# শুধু একা হসন্তই ভangsা (সেটাও finalize_text-এ বাদ হয়)।
+_RX_TRAILING_MARK = re.compile(r'\u09CD(?=\s|$|[,.;:।\-])')
+
+
+def sanitize_bangla_output(text):
+    """ গ্লিফ-ম্যাপিংয়ের পর যা কিছু ভangsা থেকে যায় তা শেষবারের মতো পরিষ্কার করে.
+
+    একে প্রতিটি আউটপুট ফিল্ডে চালানো হয়, ফলে JSON-এ কখনো \ufffd / PUA / কন্ট্রোল
+    অক্ষর বা একা হসন্ত-স্বরচিহ্ন থাকতে পারে না।
+    """
+    if not text:
+        return ""
+    t = str(text)
+    t = _strip_garbage_chars(t)
+    t = _RX_LEADING_MARKS.sub("", t)
+    t = _RX_TRAILING_MARK.sub("", t)
+    # finalize_text/post_fixes আগে advanced_bangla_cleaner-এ একবার চলেছে; এখানে আবার
+    # চালালে কিছু নিয়ম অ-আইডেমপটেন্ট হওয়ায় ঠিক লেখা নষ্ট হয় (মোল্লা→মোল্যা)। তাই বলা হয়নি।
+    t = unicodedata.normalize("NFC", t)   # ড়/ড়, ঢ়/ঢ়, য়/য় এক রূপে আনো
+    t = re.sub(r'\s+', ' ', t).strip()
+    return t
+
+
+# আগে RapidFuzz সব শব্দকেই ডিকশনারির সাথে মিলিয়ে বদলে দিত, ফলে বৈধ শব্দ নষ্ট হতো:
+#   'বিশ্বাসের'→'বিশ্বাস', 'মোল্লার'→'মোল্লা', 'রহমানী'→'রহমান', 'মরিয়াম'→'মিয়া' ইত্যাদি।
+# এখন ডিকশনারির শব্দগুলোর প্রাকৃতিক রূপ (বিভক্তি/প্রত্যয় যোগ করা রূপ) আগেই রক্ষা করা হয়;
+# বাকি শব্দগুলোর ক্ষেত্রে পুরনো, প্রমাণিত সংশোধন ('মোল্যা'→'মোল্লা', 'খান'→'খাঁন') বহাল থাকে।
+_FUZZY_PROTECT = set(BANGLA_NAME_DICTIONARY)
+for _fw in BANGLA_NAME_DICTIONARY:
+    for _sfx in ("ের", "ার", "র", "ীর", "ী", "জী", "দের", "বাবু", "মিয়া"):
+        _FUZZY_PROTECT.add(_fw + _sfx)
+_FUZZY_PROTECT.update(("মরিয়াম", "মোছাম্মৎ", "মোসাম্মৎ", "মোহাম্মদ", "আব্দুল"))
+
+
 def apply_fuzzy_correction(text):
-    """ RapidFuzz দিয়ে নাম ও টেক্সটের অটো-কারেকশন (File A থেকে যুক্ত করা হয়েছে) """
+    """ RapidFuzz দিয়ে ভangsা নাম সংশোধন, কিন্তু বৈধ বাংলা শব্দ কখনো বদলায় না """
     if not text or not HAS_RAPIDFUZZ:
         return text
-    words = text.split()
     corrected_words = []
-    for w in words:
+    for w in text.split():
         clean_w = re.sub(r'[^\w\u0980-\u09FE]', '', w)
-        if len(clean_w) >= 3 and clean_w not in BANGLA_NAME_DICTIONARY:
+        if len(clean_w) >= 3 and clean_w not in _FUZZY_PROTECT:
             match = process.extractOne(clean_w, BANGLA_NAME_DICTIONARY, scorer=fuzz.ratio, score_cutoff=82)
             if match:
                 w = w.replace(clean_w, match[0])
@@ -994,7 +1097,7 @@ def parse_record_block_with_pats(block_text: str) -> dict:
     block_text = re.sub(r'(\S)(পিতা|مাতা|মাতা|পেশা|জন্ম|জম্ম|জম্ন|ভোটার|আইডি|ঠিকানা|িঠকানা|ঠকিানা)\s*[:ঃ\-—–]', r'\1 \2:', block_text)
     
     name_next = ["পিতা", "ipিতা", "পতিা", "মাতা", "পেশা", "েপશા", "পશા", "পশো", "জন্ম", "জম্ম", "জম্ন", "তারিখ", "তারখি", "ঠিকানা", "িঠকানা", "ঠকিানা", "ভোটার", "আইডি"]
-    father_next = ["مাতা", "পেশা", "েপશા", "পશા", "পশো", "জন্ম", "জম্ম", "জম্ন", "তারিখ", "তারখি", "ঠিকানা", "িঠকানা", "ঠকিানা", "ভোটার", "আইডি"]
+    father_next = ["মাতা", "পেশা", "েপશા", "পશા", "পশো", "জন্ম", "জম্ম", "জম্ন", "তারিখ", "তারখি", "ঠিকানা", "িঠকানা", "ঠকিানা", "ভোটার", "আইডি"]
     mother_next = ["পেশা", "েপશા", "পશા", "পশো", "জন্ম", "জম্ম", "জম্ন", "তারিখ", "তারখি", "ঠিকানা", "িঠকানা", "ঠকিানা", "ভোটার", "আইডি"]
     prof_next = ["জন্ম", "জম্ম", "জম্ন", "তারিখ", "তারখি", "ঠিকানা", "িঠকানা", "ঠকিানা", "ভোটার", "আইডি"]
     dob_next = ["ঠিকানা", "িঠকানা", "ঠকিানা", "ভোটার", "আইডি"]
@@ -1149,6 +1252,22 @@ def _report_progress(name, done, total):
 
 
 
+# সব ধাপের পরে (sanitize এর পরে) যে রূপে রিপোর্টে ভুল এসেছে, সেই রূপ → সঠিক রূপ।
+_OUTPUT_FIXES = [(re.compile(p), r) for p, r in (
+    (unicodedata.normalize("NFC", "কাৃতিক"), "কার্তিক"),
+    (unicodedata.normalize("NFC", "চৌধুৌ") + "(?![\u0980-\u09FF])", unicodedata.normalize("NFC", "চৌধুরী")),
+    (unicodedata.normalize("NFC", "মুোসা"), "মোসা"),
+    (unicodedata.normalize("NFC", "রুেন্নছা"), "রুন্নেছা"),
+    ("পুে(?![\u0980-\u09FF])", "পুর"),            # রহমতপুে → রহমতপুর
+)]
+
+
+def fix_output_words(text):
+    for rx, rep in _OUTPUT_FIXES:
+        text = rx.sub(rep, text)
+    return text
+
+
 def process_pdf_worker(zip_path, pdf_name):
     records = []
     try:
@@ -1175,7 +1294,12 @@ def process_pdf_worker(zip_path, pdf_name):
         _report_progress(pdf_name, 0, total_pages)
         for page_idx, page in enumerate(reader.pages):
             _report_progress(pdf_name, page_idx, total_pages)
-            page_text = page.extract_text()
+            try:
+                page_text = page.extract_text()
+            except Exception as pe:
+                # এক পেজ পড়তে ব্যর্থ হলেও বাকি PDF টি প্রসেস হবে
+                logging.warning(f"Page {page_idx + 1} পড়া যায়নি ({pdf_name}): {pe}")
+                continue
             if not page_text:
                 continue
             
@@ -1192,7 +1316,7 @@ def process_pdf_worker(zip_path, pdf_name):
                 if block.strip():
                     if not is_record_cancelled(block):
                         record = parse_record_block_with_pats(block)
-                        if record["name"] or record["voter_no"]:
+                        if any(record.values()):   # নাম/নম্বর না থাকলেও অন্য তথ্য থাকলে রাখা হবে
                             full_record = {**record, "serial_no": parts[_pi], **headers}
                             records.append(full_record)
                             
@@ -1229,6 +1353,53 @@ def process_pdf_worker(zip_path, pdf_name):
             po = rec.get("post_office", "")
             if po:
                 rec["post_office"] = po.split("_")[0].strip() + "_" + _pc
+
+    # (গ২) নামের শেষে উৎস-ডাটার ভangsা অংশ বাদ: "মোঃ জাকারিয়া সেখ (জাকির০" → "মোঃ জাকারিয়া সেখ"
+    # (সিরাজগঞ্জ-২ PDF-এ আসল লেখাতেই অসমাপ্ত বন্ধনী ও শেষে অঙ্ক আছে)
+    for rec in records:
+        for _f in NAME_FIELDS:
+            v = rec.get(_f, "")
+            if not v:
+                continue
+            v = re.sub(r'[0-9০-৯]+\s*$', '', v).strip()
+            if '(' in v and ')' not in v.split('(', 1)[1]:
+                v = v[:v.rfind('(')].strip()
+            rec[_f] = v
+
+    # (গ) শেষ নিরাপত্তা স্তর: প্রতিটি আউটপুট ফিল্ডে sanitizer।
+    # এখান থেকে JSON-এ কোনো \ufffd, PUA, কন্ট্রোল ক্যারেক্টার বা একা হসন্ত যাবে না।
+    _OUT_FIELDS = ("voter_no", "name", "father_name", "mother_name", "profession", "dob",
+                   "address", "serial_no", "upazila", "post_office", "ward", "gender",
+                   "area_code", "postcode")
+    for rec in records:
+        hidden = []
+        for _f in _OUT_FIELDS:
+            raw = re.sub(r'\s+', ' ', str(rec.get(_f, "") or "")).strip()
+            clean = fix_output_words(sanitize_bangla_output(raw))
+            rec[_f] = clean
+            # sanitizer অক্ষর মুছলে রিপোর্টে যেন ধরা পড়ে (নইলে ভাংগা শব্দ চুপচাপ থেকে যায়)
+            if _f in SCAN_FIELDS + ("upazila", "post_office"):
+                check = fix_output_words(unicodedata.normalize("NFC", raw.translate(_ZW_DELETE)))
+                reasons = suspect_reasons(check)
+                if reasons:
+                    hidden.append((_f, check, clean, reasons))
+        if hidden and os.environ.get("VOTER_STRICT") == "1":
+            for _f, raw, _clean, _r in hidden:
+                logging.warning(f"[strict] {pdf_name} | {rec.get('voter_no', '')} | {_f} | {raw!r} → '-'")
+                rec[_f] = "-"
+        elif hidden:
+            rec["_hidden"] = hidden        # scan_records এটি সরিয়ে ফেলে, JSON-এ যায় না
+
+    # (ঘ) strict মোড: যে ফিল্ড সব সংশোধনের পরও সন্দেহজনক/খালি থাকে, সেটিতে '-' বসানো হয়।
+    # ফলে suspect_report-এ কোনো ভangsা লেখা থাকে না (উৎস PDF-এ নাম না থাকলে নամ ইত্যাদি)।
+    # env ভেরিয়েবল ব্যবহার করায় multiprocessing-এ ওয়ার্কারও এটি দেখতে পায়।
+    if os.environ.get("VOTER_STRICT") == "1":
+        for rec in records:
+            for _f in _OUT_FIELDS:
+                v = rec.get(_f, "")
+                if not v or suspect_reasons(v) or extra_reasons(_f, v):
+                    logging.warning(f"[strict] {pdf_name} | {rec.get('voter_no', '')} | {_f} | {v!r} → '-'")
+                    rec[_f] = "-"
     return pdf_name, records, None
 
 
@@ -1403,7 +1574,9 @@ def extra_reasons(field, val):
     if _REPEAT.search(val):
         r.append("একই অক্ষর বারবার")
     if field in NAME_FIELDS:
-        if re.search(r"[0-9\u09E6-\u09EF]", val):
+        # "(২)" মতো বন্ধনী-সংখ্যা নামের অংশ হতে পারে (যেমন 'জনাবা শান্তি (২)') — সেটা বাদ দিয়ে যাচাই
+        _nm = re.sub(r'\(\s*[0-9\u09E6-\u09EF]+\s*\)', '', val)
+        if re.search(r"[0-9\u09E6-\u09EF]", _nm):
             r.append("নামের ভেতর সংখ্যা")
         if len(val.replace(" ", "")) < 2 and val.strip() not in ("-", ".", "\u2013", "\u2014"):   # "-" = নাম নেই (বৈধ)
             r.append("খুব ছোট নাম")
@@ -1413,7 +1586,14 @@ def extra_reasons(field, val):
 def scan_records(base, records, suspects, bad_chars):
     """ ভুল থাকার সম্ভাবনা আছে এমন লেখা খুঁজে রিপোর্টের জন্য জমা করে। """
     for rec in records:
+        hidden = rec.pop("_hidden", [])
         vno = rec.get("voter_no", "")
+        for field, raw, clean, reasons in hidden:
+            suspects.append(f"{base}.pdf | {vno or '(খালি)'} | {field} | {visible(raw)} → {clean or '(খালি)'} | "
+                            f"আউটপুট থেকে মোছা হয়েছে: {'; '.join(reasons)}")
+            for ch in raw:
+                if not _is_output_char_ok(ch):
+                    bad_chars.setdefault(ch, [0, visible(raw)])[0] += 1
         if not vno:
             suspects.append(f"{base}.pdf | (খালি) | voter_no | (খালি) | ভোটার নম্বর পাওয়া যায়নি — নাম: {visible(rec.get('name', ''))}")
         elif not rec.get("name"):
@@ -1546,6 +1726,11 @@ SEARCH_DIRS = [
     os.path.join(SCRIPT_DIR, "Votar"),
     SCRIPT_DIR,
     os.getcwd(),
+    # ভোটার লিস্ট ফোল্ডার (নামের শেষে একটা space আছে — দুই রূপেই চেক হয়)
+    "/storage/emulated/0/ভোটার লিস্ট ",
+    "/storage/emulated/0/ভোটার লিস্ট",
+    "/sdcard/ভোটার লিস্ট ",
+    "/sdcard/ভোটার লিস্ট",
     "/storage/emulated/0/Download",
     "/sdcard/Download",
 ]
@@ -1574,6 +1759,25 @@ def find_voters_zip():
         path = os.path.join(d, ZIP_NAME) if d else ZIP_NAME
         if os.path.isfile(path):
             return os.path.abspath(path)
+    return None
+
+
+def find_any_zip():
+    """ voters.zip না থাকলে ভোটার লিস্ট ফোল্ডারের (বা অন্য সার্চ ডাইরেক্টরির) প্রথম বৈধ ZIP বের করে """
+    for d in SEARCH_DIRS:
+        if not d or not os.path.isdir(d):
+            continue
+        try:
+            names = sorted((n for n in os.listdir(d) if n.lower().endswith(".zip")), key=natural_key)
+        except Exception:
+            continue
+        for n in names:
+            p = os.path.join(d, n)
+            try:
+                if zipfile.is_zipfile(p):
+                    return os.path.abspath(p)
+            except Exception:
+                pass
     return None
 
 
@@ -1763,8 +1967,8 @@ class LiveBox:
 pdf_total = [None]      # মোট PDF সংখ্যা (রিপোর্টের জন্য)
 
 
-def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_chars, glyph_imgs, glyph_tried):
-    """ voters.zip প্রসেস করে ইউনিক রেকর্ডের তালিকা ফেরত দেয়। """
+def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_chars, glyph_imgs, glyph_tried, limit=0):
+    """ ZIP প্রসেস করে ইউনিক রেকর্ডের তালিকা ফেরত দেয়। limit>0 হলে প্রথম কয়েকটি PDF টেস্ট করে। """
     global _PROG_CB
     if not zipfile.is_zipfile(src_path):
         print(f"{C_RED}❌ সঠিক ZIP ফাইল নয়: {src_path}{C_RESET}")
@@ -1778,6 +1982,9 @@ def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_ch
         disp_map = {n: n for n in pdf_files}
     else:
         work_zip = src_path
+
+    if limit and limit > 0:
+        pdf_files = pdf_files[:limit]   # কয়েকটি PDF দিয়ে ভুল যাচাই করার সুবিধা
 
     total = len(pdf_files)
     pdf_total[0] = total
@@ -1793,7 +2000,7 @@ def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_ch
     workers = max(1, min(WORKERS, total))
     print()
     print_box([
-        [(" FOUND ", C_GREEN), ("ZIP FILE: ", None), (ZIP_NAME, C_YELLOW)],
+        [(" FOUND ", C_GREEN), ("ZIP FILE: ", None), (os.path.basename(src_path), C_YELLOW)],
         [(" PDF FILES ", C_CYAN), (str(total), C_GREEN), (" found inside the ZIP", None)],
         [(" DEVICE ", C_CYAN), ("Parallel processing: ", None), (f"{workers} CPU CORE", C_CYAN)],
         [(" Starting extractor...", C_YELLOW)],
@@ -1958,6 +2165,15 @@ def main():
     termux_wakelock()
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     logging.getLogger("PyPDF2").setLevel(logging.ERROR)
+
+    ap = argparse.ArgumentParser(description="ভোটার তালিকা PDF → JSON (ভাংগা লেখা মুক্ত)")
+    ap.add_argument("--zip", help="নির্দিষ্ট ZIP ফাইলের পথ (যেমন /storage/emulated/0/ভোটার লিস্ট /যশোর-৬.zip)")
+    ap.add_argument("--out", help="আউটপুট ফোল্ডার (ডিফল্ট: ./voter_output)")
+    ap.add_argument("--limit", type=int, default=0, help="শুধু প্রথম N টি PDF প্রসেস করুন (টেস্টের জন্য)")
+    ap.add_argument("--strict", action="store_true", help="অসংশোধনযোগ্য ভangsা/খালি ফিল্ডে '-' বসিয়ে suspect শূন্য করুন")
+    args = ap.parse_args()
+    if args.strict:
+        os.environ["VOTER_STRICT"] = "1"
     print(f"{C_CYAN}{'='*60}{C_RESET}")
     print(f"{C_GREEN}{C_BOLD}             DEVELOPER: ☠️ FORHAD KHANDOKAR ☠️{C_RESET}")
     print(f"{C_YELLOW}  ZIP PDF RECORD EXTRACTOR (MULTIPROCESSING BANGLA SPEEDMASTER){C_RESET}")
@@ -1972,13 +2188,22 @@ def main():
         print(f"{C_RED}" + "!"*60 + f"{C_RESET}")
         sys.exit(1)
 
-    zip_path = find_voters_zip()
+    # --zip দিলে সেটাই; নাহলে voters.zip; তারপর ভোটার লিস্ট ফোল্ডারের প্রথম বৈধ ZIP
+    if args.zip and os.path.isfile(args.zip):
+        zip_path = os.path.abspath(args.zip)
+    else:
+        if args.zip:
+            print(f"{C_YELLOW}[Warning] '{args.zip}' পাওয়া যায়নি — স্বয়ংক্রিয়ভাবে খোঁজা হচ্ছে...{C_RESET}")
+        zip_path = find_voters_zip() or find_any_zip()
     if not zip_path:
-        print(f"\n{C_RED}[Error] '{ZIP_NAME}' খুঁজে পাওয়া যায়নি।{C_RESET}")
-        print(f"{C_YELLOW}ফাইলটির নাম 'voters.zip' রেখে Internal Storage/Votar ফোল্ডারে রাখুন।{C_RESET}")
+        print(f"\n{C_RED}[Error] কোনো ZIP ফাইল পাওয়া যায়নি।{C_RESET}")
+        print(f"{C_YELLOW}--zip /path/to/file.zip দিয়ে পথটি দিন, অথবা 'voters.zip' নামে Internal Storage/Votar ফোল্ডারে রাখুন।{C_RESET}")
         sys.exit(1)
 
-    out_dir = pick_output_dir(zip_path)
+    out_dir = os.path.abspath(args.out) if args.out else os.path.join(os.getcwd(), "voter_output")
+    os.makedirs(out_dir, exist_ok=True)
+    if args.strict:
+        print(f"{C_YELLOW}STRICT MODE: অসংশোধনযোগ্য ভাঙা/খালি ফিল্ডে '-' বসানো হবে।{C_RESET}")
 
     suspects, bad_chars = [], {}
     glyph_imgs, glyph_tried = {}, collections.Counter()
@@ -1986,7 +2211,8 @@ def main():
     all_records, failed, empty = [], [], []
     try:
         all_records, failed, empty = process_source(zip_path, tmp_dir, set(), 0,
-                                                    suspects, bad_chars, glyph_imgs, glyph_tried)
+                                                    suspects, bad_chars, glyph_imgs, glyph_tried,
+                                                    limit=args.limit)
     except Exception as e:
         logging.error(f"Error reading ZIP file: {e}", exc_info=True)
         print(f"\n{C_RED}[Error] ZIP ফাইলটি রিড করতে ব্যর্থ হয়েছে: {e}{C_RESET}")
