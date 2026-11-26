@@ -129,13 +129,15 @@ cd ~/pdf-ocr-tools- && python voter_extractor.py
 
 ## 📤 ফলাফল কোথায় পাবেন?
 
-ফলাফল তৈরি হয় যে ফোল্ডার থেকে টুল চালান, তার ভেতরের **`voter_output`** ফোল্ডারে 🎉
+`voters.zip` যে ফোল্ডারে আছে, তার ভেতরের **`output`** ফোল্ডারে সব ফলাফল সেভ হয় 🎉 (ফোল্ডার না থাকলে নিজে থেকেই তৈরি হয়)। কাজ শেষে স্ক্রিনে পুরো পথও দেখায় (`📁 সেভ হয়েছে: ...`)।
 
 ```text
-📁 ~/pdf-ocr-tools-/voter_output/
-├── 🧾 voters.json           ✅ ভোটারদের সব রেকর্ড
-├── 📝 suspect_report.txt    ⚠️ সন্দেহজনক / ভুল হতে পারে এমন লেখা
-└── 🖼️ unknown_glyphs.png    🔎 অজানা অক্ষরের ছবি (থাকলে)
+📁 Votar/
+├── 📦 voters.zip            (আপনার মূল ফাইল)
+└── 📁 output/
+    ├── 🧾 voters.json           ✅ ভোটারদের সব রেকর্ড
+    ├── 📝 suspect_report.txt    ⚠️ সন্দেহজনক / ভুল হতে পারে এমন লেখা
+    └── 🖼️ unknown_glyphs.png    🔎 অজানা অক্ষরের ছবি (থাকলে)
 ```
 
 | ফাইল | কাজ |
@@ -144,11 +146,7 @@ cd ~/pdf-ocr-tools- && python voter_extractor.py
 | 📝 `suspect_report.txt` | সন্দেহজনক লেখার রিপোর্ট |
 | 🖼️ `unknown_glyphs.png` | অজানা অক্ষরের ছবি (শুধু প্রয়োজন হলে তৈরি হয়) |
 
-ফোনের ফাইল ম্যানেজারে নিতে চাইলে কপি করুন:
-
-```bash
-cp -r ~/pdf-ocr-tools-/voter_output ~/storage/shared/Votar/
-```
+> ⚠️ ফাইল না দেখালে ফাইল ম্যানেজার রিফ্রেশ করুন। তবুও না পেলে Termux-এ `ls -lh ~/storage/shared/Votar/output/` চালিয়ে দেখুন।
 
 ---
 

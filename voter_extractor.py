@@ -2168,7 +2168,7 @@ def main():
 
     ap = argparse.ArgumentParser(description="ভোটার তালিকা PDF → JSON (ভাংগা লেখা মুক্ত)")
     ap.add_argument("--zip", help="নির্দিষ্ট ZIP ফাইলের পথ (যেমন /storage/emulated/0/ভোটার লিস্ট /যশোর-৬.zip)")
-    ap.add_argument("--out", help="আউটপুট ফোল্ডার (ডিফল্ট: ./voter_output)")
+    ap.add_argument("--out", help="আউটপুট ফোল্ডার (ডিফল্ট: ZIP ফাইলের পাশের output ফোল্ডার)")
     ap.add_argument("--limit", type=int, default=0, help="শুধু প্রথম N টি PDF প্রসেস করুন (টেস্টের জন্য)")
     ap.add_argument("--strict", action="store_true", help="অসংশোধনযোগ্য ভangsা/খালি ফিল্ডে '-' বসিয়ে suspect শূন্য করুন")
     args = ap.parse_args()
@@ -2200,7 +2200,11 @@ def main():
         print(f"{C_YELLOW}--zip /path/to/file.zip দিয়ে পথটি দিন, অথবা 'voters.zip' নামে Internal Storage/Votar ফোল্ডারে রাখুন।{C_RESET}")
         sys.exit(1)
 
-    out_dir = os.path.abspath(args.out) if args.out else os.path.join(os.getcwd(), "voter_output")
+    # ডিফল্ট: voters.zip যে ফোল্ডারে আছে তার ভেতরে "output" ফোল্ডারে সেভ হবে (--out দিলে সেই ফোল্ডারে)
+    if args.out:
+        out_dir = os.path.abspath(args.out)
+    else:
+        out_dir = os.path.join(pick_output_dir(zip_path), "output")
     os.makedirs(out_dir, exist_ok=True)
     if args.strict:
         print(f"{C_YELLOW}STRICT MODE: অসংশোধনযোগ্য ভাঙা/খালি ফিল্ডে '-' বসানো হবে।{C_RESET}")
@@ -2223,6 +2227,7 @@ def main():
 
     print(f"\n{C_GREEN}কাজ শেষ হয়েছে।{C_RESET} ডাটা সেভ হচ্ছে...")
     write_json(os.path.join(out_dir, OUTPUT_NAME), all_records)
+    print(f"{C_GREEN}📁 সেভ হয়েছে:{C_RESET} {C_YELLOW}{os.path.join(out_dir, OUTPUT_NAME)}{C_RESET}")
     rows = [
         [(" কাজ শেষ হয়েছে।", C_GREEN + C_BOLD)],
         [(" [সফল] ", C_GREEN), (f"মোট {len(all_records)}টি ইউনিক ডাটা সেভ হয়েছে।", None)],
