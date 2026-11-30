@@ -258,6 +258,31 @@ GLYPH_FIXES = {
     "~": "চ",      # পিচশমে → নিচের সংশোধনে পশ্চিমে
     "\u0149": "ম্প্র",  # ŉ — PDF দেখে যাচাই: "শ্রী সম্প্রকাশ ভৌমিক"
     "\u00ff": "ট্ট",   # ÿ — আগে ভুল করে উঁ ছিল (কুট্টি, ভুট্টো, চট্টগ্রাম, ভট্টাচার্য)
+    # --- suspect_report + PDF পেজ দেখে যাচাই (পটুয়াখালী-১/৪): গ্লিফ-ছবি + hmtx প্রস্থ + আসল পেজের লেখা ---
+    # অক্ষর + নিচে হসন্ত (্) একসাথে আঁকা গ্লিফ: আউটলাইন মূল অক্ষরের সমান, শুধু নিচে হসন্ত-চিহ্ন বাড়তি (y=-292)
+    # (শব্দের শেষে/স্বরচিহ্নের আগে এলে হসন্ত finalize_text-এ নিজে বাদ যায়: সূর্য্ → সূর্য, বড়্ → বড়)
+    "\x83": "ট্",    # বট্তলা, পট্ট্রি
+    "\x82": "ঞ্",    # কাঞ্ন, বিঞ্ষু
+    "\x86": "ঢ্",    # ঢ্লী
+    "\x89": "থ্",    # গোরস্থ্ন
+    "\x90": "ভ্",    # ভ্জন, ভ্দ্র, ভ্দ্দর
+    "\x92": "য্",    # সূর্য্ (= সূর্য), টুয্গীবাড়ীয়া
+    "\x99": "ড়্",   # বড়্ (= বড়) আউলিয়াপুর
+    "|": "ঘ্",       # ঘ্টকের, মালঘ্জ
+    # অর্ধ-অক্ষর (প্রস্থ পূর্ণ অক্ষরের প্রায় অর্ধেক) → হসন্তসহ
+    "\x87": "ণ্",   # ণ এর বাম অংশ (প্রস্থ ৪৭৫): কাণ্চন, পাণ্থলেন
+    "\x95": "শ্",   # শ এর ছোট অর্ধ-রূপ (প্রস্থ ৫৭৮): আশ্রাফ, সংশ্পতক, মিশ্রি, শ্টেশন
+    "{": "গ্",      # গ এর অর্ধ-রূপ (প্রস্থ ৫১২): নীলগ্ঞ্জ, চর গ্ঙ্গা
+    # যুক্তবর্ণ
+    "\u0143": "ম্ফ",   # Ń — গম্ফু (মংখেনচো গম্ফু, গম্ফু রাখাইন)
+    "\u0176": "হ্ন",   # Ŷ — আহ্নি, সেহ্ন রানী
+    "\u0101": "ঠ্র",   # ā — আঠ্র গাছিয়া, কাঠপাঠ্রি
+    "\u0167": "স্থ",   # ŧ — গোরস্থান রোড
+    "\u0139": "জ্ব",   # Ĺ — জ্বার (জব্বার), জ্বিজ
+    "\u015a": "শ্ল",   # Ś — শ্লোক বালা
+    "\u012c": "ন্দ্র",  # Ĭ — অমল চন্দ্র বিশ্বাস
+    "\u00d3": "ক্ন",   # Ó — আগে ভুল করে ” ছিল (বক্নিম চন্দ্র)
+    "\u09f0": "র",     # ৰ (অসমীয়া র) — উৎস-ডাটায় আছে: জোৰেদা বেগম → জোরেদা
 }
 PDF_FONT_CHARMAP.update(GLYPH_FIXES)
 
@@ -515,8 +540,8 @@ _RX_PRE_E = re.compile('ে' + _CLG)
 _RX_PRE_AI = re.compile('ৈ' + _CLG)
 _RX_IO_A = re.compile('Ï' + _CLG + 'া')
 _RX_IO = re.compile('Ï' + _CLG)
-_RX_REPH_V = re.compile('(' + _CLUSTER + r')([িীেৈ])Î')
-_RX_REPH = re.compile('(' + _CLUSTER + r')Î')
+_RX_REPH_V = re.compile('(' + _CLUSTER + r')\u09CD?([িীেৈ])Î')   # \u09CD? : য্ ভ্ ইত্যাদি হসন্তসহ গ্লিফের ওপরেও রেফ বসে (সূর্য্)
+_RX_REPH = re.compile('(' + _CLUSTER + r')\u09CD?Î')
 _RX_O = re.compile('([ক-হডঢয])\u09C7\u09BE')
 _RX_AU = re.compile('([ক-হডঢয])\u09C7\u09D7')
 _RX_SP_U = re.compile(r'(?<=\s)ু')
@@ -576,7 +601,15 @@ FINAL_FIXES = {
     'মুিঊ': 'মুন্সি',
     'চউঁগ্রাম': 'চট্টগ্রাম',
     'ব্ক্স': 'বক্স',
-    'পিচশম': 'পশ্চিম',            # ~ = চ, উৎস-ডাটায় বর্ণক্রম ভাঙা
+    'পিচশম': 'পশ্চিম',
+    'কাণ্চন': 'কাঞ্চন',
+    'কাঞ্ন': 'কাঞ্চন',   # \x82 = ঞ্ ; চ হারানো একই নাম   # PDF-এ ণ্ দিয়ে ছাপা (\x87 = ণ্); সঠিক বানান কাঞ্চন
+    'কৃঞ্ষ': 'কৃষ্ণ',     # PDF-এ ঞ্ষ ছাপা (\x82 = ঞ্); সঠিক কৃষ্ণ
+    'ক্রঞ্ষ': 'কৃষ্ণ',    # বিজয় ক্রঞ্ষ দাস
+    'বিঞ্সু': 'বিষ্ণু',    # বিঞ্সু প্রিয়া
+    'বিঞ্ষু': 'বিষ্ণু',    # PDF-এ বিঞ্ষু ছাপা; সঠিক বিষ্ণু
+    'মুখরঞ্ন': 'মুখরঞ্জন', # জ হারানো
+    'শিক\u25A1?ষক': 'শিক্ষক',   # উৎস-ডাটায় ক্ষ হারিয়ে 'শিক□?ষক' (PDF দেখে যাচাই)            # ~ = চ, উৎস-ডাটায় বর্ণক্রম ভাঙা
 }
 
 _RX_F1 = re.compile(_NOT_CONS_BEFORE + "ি(" + _CLUSTER + ")")
@@ -640,22 +673,28 @@ def finalize_text(text):
     return text
 
 _OK_PUNCT = set(" .,:;-–—()/'\"_&ঃ।=*+#")
+# শুধু বৈধ অক্ষর (বাংলা, ASCII অঙ্ক, _OK_PUNCT) থাকলে 'অজানা অক্ষর' খোঁজার লুপ বাদ দেওয়া যায় (ফল একই)
+_ALL_OK_CHARS_RE = re.compile("[\u0980-\u09FF0-9" + "".join(re.escape(c) for c in _OK_PUNCT) + "]*")   # .fullmatch দিয়ে ব্যবহার
+_RX_SUS_LEAD = re.compile(r"(?:^|\s)[\u0981-\u0983\u09BC\u09BE-\u09CD\u09D7]")
+_RX_SUS_HOSONTO_END = re.compile("\u09CD(?:\\s|$)")
+_RX_SUS_VOWEL = re.compile(_NOT_CONS_BEFORE + "[িেৈ]")
 
 def suspect_reasons(text):
     """ কোনো টেক্সটে ভুল থাকার সম্ভাবনা থাকলে কারণগুলোর তালিকা ফেরত দেয় (রিপোর্টের জন্য)। """
     reasons = []
     if not text:
         return reasons
-    for ch in text:
-        o = ord(ch)
-        if 0x0980 <= o <= 0x09FF or ch in _OK_PUNCT or ch.isdigit():
-            continue
-        reasons.append(f"অজানা অক্ষর '{ch}' (U+{o:04X})")
-    if re.search(r"(?:^|\s)[\u0981-\u0983\u09BC\u09BE-\u09CD\u09D7]", text):
+    if not _ALL_OK_CHARS_RE.fullmatch(text):
+        for ch in text:
+            o = ord(ch)
+            if 0x0980 <= o <= 0x09FF or ch in _OK_PUNCT or ch.isdigit():
+                continue
+            reasons.append(f"অজানা অক্ষর '{ch}' (U+{o:04X})")
+    if _RX_SUS_LEAD.search(text):
         reasons.append("শব্দের শুরুতে স্বরচিহ্ন/হসন্ত")
-    if re.search("\u09CD(?:\\s|$)", text):
+    if _RX_SUS_HOSONTO_END.search(text):
         reasons.append("শব্দের শেষে হসন্ত")
-    if re.search(_NOT_CONS_BEFORE + "[িেৈ]", text):
+    if _RX_SUS_VOWEL.search(text):
         reasons.append("স্বরচিহ্ন ভুল জায়গায়")
     return list(dict.fromkeys(reasons))
 
@@ -885,6 +924,12 @@ def advanced_bangla_cleaner(text):
         return ""
 
     text = re.sub(r"\s*[\u00A8\u0308]", "স", text)   # আব্দু ¨ সোবহান → আব্দুস সোবহান (¨ = স)
+    # ◌ (ফন্টের ফাঁকা-বৃত্ত প্লেসহোল্ডার) = উৎস-ডাটায় একা স্বরচিহ্ন; PDF দেখে যাচাই করা:
+    #   'মা◌ৃত' = মৃত,  '১ন ◌ং' = ১নং,  'ি◌মৃধা' / '◌ুি◌' / '-◌া' = একা ভাঙা চিহ্ন (বাদ)
+    text = text.replace("মা\u25CCৃত", "মৃত").replace("ন \u25CCং", "নং")
+    if "\u25CC" in text:
+        text = re.sub("[\u09BFেৈÏ]\u25CC|\u25CC[\u0981-\u0983\u09BC\u09BE-\u09CD\u09D7]*", "", text)
+        text = re.sub(r"[ \t]+,", ",", text)
     text = text.replace("\u25CC", "").replace("\x00", "\u25A1")   # □ = ফন্টে অনুপস্থিত গ্লিফ
 
     # বিজয়ী টু ইউনিকোড অটো কনভার্ট (File A থেকে যুক্ত করা হয়েছে)
@@ -954,8 +999,14 @@ def _is_output_char_ok(ch):
     return ch in _OK_PUNCT
 
 
+_FAST_OK_RE = re.compile(r"[\u0980-\u09FF 0-9.,:;\-\u2013\u2014()/'\"_&=*+#\u0964\n\t]*")
+
+
 def _strip_garbage_chars(text):
     """ অদৃশ্য, কন্ট্রোল, PUA, replacement-character ও ফন্ট-প্লেসহোল্ডার বাদ """
+    # দ্রুত পথ: লেখায় শুধু বৈধ বাংলা/ASCII অক্ষর থাকলে (প্রায় সব ফিল্ড) কিছু বাদ দেওয়ার নেই
+    if _FAST_OK_RE.fullmatch(text):
+        return text
     out = []
     for ch in text:
         o = ord(ch)
@@ -982,6 +1033,9 @@ _RX_LEADING_MARKS = re.compile(r'(?m)(?:^|(?<=[\s,;:("]))[\u0981-\u0983\u09BC\u0
 _RX_TRAILING_MARK = re.compile(r'\u09CD(?=\s|$|[,.;:।\-])')
 
 
+_RX_WS = re.compile(r'\s+')
+
+
 def sanitize_bangla_output(text):
     """ গ্লিফ-ম্যাপিংয়ের পর যা কিছু ভangsা থেকে যায় তা শেষবারের মতো পরিষ্কার করে.
 
@@ -997,7 +1051,7 @@ def sanitize_bangla_output(text):
     # finalize_text/post_fixes আগে advanced_bangla_cleaner-এ একবার চলেছে; এখানে আবার
     # চালালে কিছু নিয়ম অ-আইডেমপটেন্ট হওয়ায় ঠিক লেখা নষ্ট হয় (মোল্লা→মোল্যা)। তাই বলা হয়নি।
     t = unicodedata.normalize("NFC", t)   # ড়/ড়, ঢ়/ঢ়, য়/য় এক রূপে আনো
-    t = re.sub(r'\s+', ' ', t).strip()
+    t = _RX_WS.sub(' ', t).strip()
     return t
 
 
@@ -1073,7 +1127,8 @@ def is_record_cancelled(block_text: str) -> bool:
             return True
     return False
 
-_LBL_STRICT = frozenset(('মাতা', 'পিতা', 'পেশা'))
+# 'জন্ম...' দিয়ে শুরু নাম (জন্মজয়, জন্মেজয়) লেবেল 'জন্ম' ভেবে কেটে খালি হয়ে যেত — তাই এগুলোও strict
+_LBL_STRICT = frozenset(('মাতা', 'পিতা', 'পেশা', 'জন্ম', 'জম্ম', 'জম্ন'))
 
 def clean_field_from_labels(val, next_labels):
     if not val:
@@ -1235,6 +1290,9 @@ _SIGN_RE = re.compile(
 def _progress_init(q):
     global _PROG_Q
     _PROG_Q = q
+    # ওয়ার্কারে অটো-GC বন্ধ (pypdf অসংখ্য ছোট অবজেক্ট বানায়, বারবার GC চললে সময় যায়);
+    # মেমোরি জমে না, কারণ কয়েকটা PDF পরপর নিচে gc.collect() নিজে চালানো হয়।
+    gc.disable()
 
 
 def _report_progress(name, done, total):
@@ -1583,69 +1641,25 @@ def extra_reasons(field, val):
     return r
 
 
-SUSPECT_ITEMS = []          # সন্দেহজনক লেখার গঠনবদ্ধ তালিকা (suspect.json-এর জন্য)
-SUSPECT_PAGE_LIMIT = 500    # সর্বোচ্চ কয়টি ভুল-পেজ আলাদা PDF হিসেবে সেভ হবে
-_PAGE_CACHE = {"key": None, "reader": None, "saved": set()}
-
-
-def save_suspect_page(zip_path, entry, page, dest):
-    """ ZIP-এর ভেতরের PDF থেকে শুধু ওই একটি পেজ আলাদা এক-পেজের PDF হিসেবে সেভ করে। """
-    try:
-        if dest in _PAGE_CACHE["saved"]:
-            return True
-        if len(_PAGE_CACHE["saved"]) >= SUSPECT_PAGE_LIMIT:
-            return False
-        if _PAGE_CACHE["key"] != (zip_path, entry):
-            with zipfile.ZipFile(zip_path) as zf:
-                data = zf.read(entry)
-            _PAGE_CACHE["reader"] = pypdf.PdfReader(io.BytesIO(data))
-            _PAGE_CACHE["key"] = (zip_path, entry)
-        rd = _PAGE_CACHE["reader"]
-        if not (1 <= page <= len(rd.pages)):
-            return False
-        w = pypdf.PdfWriter()
-        w.add_page(rd.pages[page - 1])
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        with open(dest, "wb") as f:
-            w.write(f)
-        _PAGE_CACHE["saved"].add(dest)
-        return True
-    except Exception as e:
-        logging.warning(f"suspect page save failed: {e}")
-        return False
-
-
-def scan_records(base, records, suspects, bad_chars, ctx=None):
-    """ ভুল থাকার সম্ভাবনা আছে এমন লেখা খুঁজে রিপোর্টের জন্য জমা করে (সাথে পেজ নম্বর ও ভুল-পেজের PDF)।
-        ctx = {"zip":..., "entry":..., "group":..., "pdf":..., "dir":...} """
+def scan_records(base, records, suspects, bad_chars):
+    """ ভুল থাকার সম্ভাবনা আছে এমন লেখা খুঁজে রিপোর্টের জন্য জমা করে (সাথে পেজ নম্বর ও ক্রম)। """
     for rec in records:
         hidden = rec.pop("_hidden", [])
         page = rec.pop("_page", None)
         vno = rec.get("voter_no", "")
         sn = rec.get("serial_no", "")
-        n0 = len(SUSPECT_ITEMS)
-        pg = f"পেজ {page}" if page else "পেজ ?"
         _b = base[:-4] if base.lower().endswith(".pdf") else base
-        pre = f"{_b}.pdf | {pg} | ক্রম {sn or '?'}"
-
-        def add(field, value, reason, line_val=None):
-            suspects.append(f"{pre} | {vno or '(খালি)'} | {field} | {line_val if line_val is not None else visible(value)} | {reason}")
-            pn = (ctx or {}).get("pdf", base)
-            SUSPECT_ITEMS.append({"folder": (ctx or {}).get("group", ""),
-                                  "pdf": pn if str(pn).lower().endswith(".pdf") else f"{pn}.pdf",
-                                  "page": page, "serial_no": sn, "voter_no": vno, "field": field,
-                                  "value": visible(value) if value else "", "reason": reason})
-
+        pre = f"{_b}.pdf | পেজ {page if page else '?'} | ক্রম {sn or '?'}"
         for field, raw, clean, reasons in hidden:
-            add(field, raw, f"আউটপুট থেকে মোছা হয়েছে: {'; '.join(reasons)}",
-                f"{visible(raw)} → {clean or '(খালি)'}")
+            suspects.append(f"{pre} | {vno or '(খালি)'} | {field} | {visible(raw)} → {clean or '(খালি)'} | "
+                            f"আউটপুট থেকে মোছা হয়েছে: {'; '.join(reasons)}")
             for ch in raw:
                 if not _is_output_char_ok(ch):
                     bad_chars.setdefault(ch, [0, visible(raw)])[0] += 1
         if not vno:
-            add("voter_no", "", f"ভোটার নম্বর পাওয়া যায়নি — নাম: {visible(rec.get('name', ''))}", "(খালি)")
+            suspects.append(f"{pre} | (খালি) | voter_no | (খালি) | ভোটার নম্বর পাওয়া যায়নি — নাম: {visible(rec.get('name', ''))}")
         elif not rec.get("name"):
-            add("name", "", "নাম পাওয়া যায়নি", "(খালি)")
+            suspects.append(f"{pre} | {vno} | name | (খালি) | নাম পাওয়া যায়নি")
         for field in SCAN_FIELDS + ("upazila", "post_office"):
             val = rec.get(field, "")
             if not val:
@@ -1656,19 +1670,11 @@ def scan_records(base, records, suspects, bad_chars, ctx=None):
                     reasons.append(x)
             if not reasons:
                 continue
-            add(field, val, "; ".join(reasons))
+            suspects.append(f"{pre} | {vno} | {field} | {visible(val)} | {'; '.join(reasons)}")
             for ch in val:
                 o = ord(ch)
                 if not (0x0980 <= o <= 0x09FF or ch in _OK_PUNCT or ch.isdigit()):
                     bad_chars.setdefault(ch, [0, visible(val)])[0] += 1
-        # এই রেকর্ডে সমস্যা থাকলে শুধু ওই পেজটি আলাদা PDF হিসেবে সেভ
-        if ctx and ctx.get("dir") and page and len(SUSPECT_ITEMS) > n0:
-            pdf_stem = os.path.splitext(os.path.basename(ctx.get("pdf", base)))[0]
-            rel = os.path.join(safe_filename(ctx.get("group", "")) if ctx.get("group") else "_root",
-                               f"{safe_filename(pdf_stem)}_p{page}.pdf")
-            ok = save_suspect_page(ctx["zip"], ctx["entry"], page, os.path.join(ctx["dir"], rel))
-            for it in SUSPECT_ITEMS[n0:]:
-                it["page_pdf"] = rel.replace(os.sep, "/") if ok else ""
 
 
 def build_report(suspects, bad_chars, total_records=None, total_pdfs=None):
@@ -2035,6 +2041,31 @@ def group_of(name):
     return g.strip()
 
 
+def assign_groups(names):
+    """ সব PDF-এর গ্রুপের তালিকা (names-এর ক্রমে)। ZIP-এর ভেতরে সব কিছু একটাই মোড়ক-ফোল্ডারে থাকলে
+        (যেমন "voters/কক্সবাজার-২/..", "voters/কক্সবাজার-৩/..") মোড়কটি বাদ দিয়ে তার ভেতরের ফোল্ডারগুলোকে গ্রুপ ধরে। """
+    parts = [[x for x in n.replace("\\", "/").split("/") if x] for n in names]
+
+    def groups_at(depth):
+        out = []
+        for p in parts:
+            g = p[depth] if len(p) > depth + 1 else ""
+            if g.lower().endswith(".zip"):
+                g = g[:-4]
+            out.append(g.strip())
+        return out
+
+    cur = groups_at(0)
+    # সবাই একটাই (মোড়ক) ফোল্ডারে থাকলে ভেতরে নামতে থাকে, যতক্ষণ না ২টি বা বেশি আলাদা ফোল্ডার পাওয়া যায়
+    d = 0
+    while d < 4 and parts and len(set(groups_at(d))) == 1 and all(len(p) > d + 1 for p in parts):
+        d += 1
+        nxt = groups_at(d)
+        if len(set(nxt) - {""}) >= 2:
+            return nxt
+    return cur
+
+
 _BAD_FN = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 
@@ -2044,7 +2075,7 @@ def safe_filename(g):
 
 
 def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_chars, glyph_imgs, glyph_tried, limit=0,
-                   groups_out=None, suspect_dir=None):
+                   groups_out=None):
     """ ZIP প্রসেস করে ইউনিক রেকর্ডের তালিকা ফেরত দেয়। limit>0 হলে প্রথম কয়েকটি PDF টেস্ট করে। """
     global _PROG_CB
     if not zipfile.is_zipfile(src_path):
@@ -2074,7 +2105,7 @@ def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_ch
             sizes = [zf0.getinfo(n).file_size for n in pdf_files]
     except Exception:
         sizes = [0] * total
-    grp = [group_of(n) for n in pdf_files]            # প্রতিটি PDF কোন ফোল্ডারের
+    grp = assign_groups(pdf_files)            # প্রতিটি PDF কোন ফোল্ডারের
     n_groups = len(set(grp))
     workers = max(1, min(WORKERS, total))
     print()
@@ -2214,8 +2245,7 @@ def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_ch
         out_records.extend(new_recs)
         if groups_out is not None:
             groups_out.setdefault(grp[i], []).extend(new_recs)
-        scan_records((grp[i] + "/" + base) if grp[i] else base, new_recs, suspects, bad_chars,
-                     ctx={"zip": work_zip, "entry": n, "group": grp[i], "pdf": base, "dir": suspect_dir})
+        scan_records((grp[i] + "/" + base) if grp[i] else base, new_recs, suspects, bad_chars)
         # নতুন অজানা অক্ষর পেলে এই PDF এর ফন্ট থেকে তার আকৃতি এঁকে রাখা
         if HAVE_GLYPH_IMG:
             new_unknown = [c for c in bad_chars
@@ -2302,8 +2332,7 @@ def main():
     try:
         all_records, failed, empty = process_source(zip_path, tmp_dir, set(), 0,
                                                     suspects, bad_chars, glyph_imgs, glyph_tried,
-                                                    limit=args.limit, groups_out=groups,
-                                                    suspect_dir=os.path.join(out_dir, "suspect_pages"))
+                                                    limit=args.limit, groups_out=groups)
     except Exception as e:
         logging.error(f"Error reading ZIP file: {e}", exc_info=True)
         print(f"\n{C_RED}[Error] Failed to read the ZIP file: {e}{C_RESET}")
@@ -2339,11 +2368,8 @@ def main():
     try:
         with open(os.path.join(out_dir, "suspect_report.txt"), "wb") as f:
             f.write(build_report(suspects, bad_chars, len(all_records), pdf_total[0]))
-        if SUSPECT_ITEMS:
-            write_json(os.path.join(out_dir, "suspect.json"), SUSPECT_ITEMS)
         if suspects:
             rows.append([(" [SUSPECT] ", C_YELLOW), (f"{len(suspects)} items -> suspect_report.txt", None)])
-            rows.append([(" ", None), (f"suspect.json + suspect_pages/ ({len(_PAGE_CACHE['saved'])} pages)", C_YELLOW)])
         else:
             rows.append([(" [SUSPECT] ", C_GREEN), ("none found -> suspect_report.txt", None)])
     except Exception as re_:
