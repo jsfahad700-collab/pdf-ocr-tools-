@@ -1317,7 +1317,7 @@ def process_pdf_worker(zip_path, pdf_name):
                     if not is_record_cancelled(block):
                         record = parse_record_block_with_pats(block)
                         if any(record.values()):   # নাম/নম্বর না থাকলেও অন্য তথ্য থাকলে রাখা হবে
-                            full_record = {**record, "serial_no": parts[_pi], **headers}
+                            full_record = {**record, "serial_no": parts[_pi], **headers, "_page": page_idx + 1}
                             records.append(full_record)
                             
         _report_progress(pdf_name, total_pages, total_pages)
@@ -1583,21 +1583,69 @@ def extra_reasons(field, val):
     return r
 
 
-def scan_records(base, records, suspects, bad_chars):
-    """ ভুল থাকার সম্ভাবনা আছে এমন লেখা খুঁজে রিপোর্টের জন্য জমা করে। """
+SUSPECT_ITEMS = []          # সন্দেহজনক লেখার গঠনবদ্ধ তালিকা (suspect.json-এর জন্য)
+SUSPECT_PAGE_LIMIT = 500    # সর্বোচ্চ কয়টি ভুল-পেজ আলাদা PDF হিসেবে সেভ হবে
+_PAGE_CACHE = {"key": None, "reader": None, "saved": set()}
+
+
+def save_suspect_page(zip_path, entry, page, dest):
+    """ ZIP-এর ভেতরের PDF থেকে শুধু ওই একটি পেজ আলাদা এক-পেজের PDF হিসেবে সেভ করে। """
+    try:
+        if dest in _PAGE_CACHE["saved"]:
+            return True
+        if len(_PAGE_CACHE["saved"]) >= SUSPECT_PAGE_LIMIT:
+            return False
+        if _PAGE_CACHE["key"] != (zip_path, entry):
+            with zipfile.ZipFile(zip_path) as zf:
+                data = zf.read(entry)
+            _PAGE_CACHE["reader"] = pypdf.PdfReader(io.BytesIO(data))
+            _PAGE_CACHE["key"] = (zip_path, entry)
+        rd = _PAGE_CACHE["reader"]
+        if not (1 <= page <= len(rd.pages)):
+            return False
+        w = pypdf.PdfWriter()
+        w.add_page(rd.pages[page - 1])
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "wb") as f:
+            w.write(f)
+        _PAGE_CACHE["saved"].add(dest)
+        return True
+    except Exception as e:
+        logging.warning(f"suspect page save failed: {e}")
+        return False
+
+
+def scan_records(base, records, suspects, bad_chars, ctx=None):
+    """ ভুল থাকার সম্ভাবনা আছে এমন লেখা খুঁজে রিপোর্টের জন্য জমা করে (সাথে পেজ নম্বর ও ভুল-পেজের PDF)।
+        ctx = {"zip":..., "entry":..., "group":..., "pdf":..., "dir":...} """
     for rec in records:
         hidden = rec.pop("_hidden", [])
+        page = rec.pop("_page", None)
         vno = rec.get("voter_no", "")
+        sn = rec.get("serial_no", "")
+        n0 = len(SUSPECT_ITEMS)
+        pg = f"পেজ {page}" if page else "পেজ ?"
+        _b = base[:-4] if base.lower().endswith(".pdf") else base
+        pre = f"{_b}.pdf | {pg} | ক্রম {sn or '?'}"
+
+        def add(field, value, reason, line_val=None):
+            suspects.append(f"{pre} | {vno or '(খালি)'} | {field} | {line_val if line_val is not None else visible(value)} | {reason}")
+            pn = (ctx or {}).get("pdf", base)
+            SUSPECT_ITEMS.append({"folder": (ctx or {}).get("group", ""),
+                                  "pdf": pn if str(pn).lower().endswith(".pdf") else f"{pn}.pdf",
+                                  "page": page, "serial_no": sn, "voter_no": vno, "field": field,
+                                  "value": visible(value) if value else "", "reason": reason})
+
         for field, raw, clean, reasons in hidden:
-            suspects.append(f"{base}.pdf | {vno or '(খালি)'} | {field} | {visible(raw)} → {clean or '(খালি)'} | "
-                            f"আউটপুট থেকে মোছা হয়েছে: {'; '.join(reasons)}")
+            add(field, raw, f"আউটপুট থেকে মোছা হয়েছে: {'; '.join(reasons)}",
+                f"{visible(raw)} → {clean or '(খালি)'}")
             for ch in raw:
                 if not _is_output_char_ok(ch):
                     bad_chars.setdefault(ch, [0, visible(raw)])[0] += 1
         if not vno:
-            suspects.append(f"{base}.pdf | (খালি) | voter_no | (খালি) | ভোটার নম্বর পাওয়া যায়নি — নাম: {visible(rec.get('name', ''))}")
+            add("voter_no", "", f"ভোটার নম্বর পাওয়া যায়নি — নাম: {visible(rec.get('name', ''))}", "(খালি)")
         elif not rec.get("name"):
-            suspects.append(f"{base}.pdf | {vno} | name | (খালি) | নাম পাওয়া যায়নি")
+            add("name", "", "নাম পাওয়া যায়নি", "(খালি)")
         for field in SCAN_FIELDS + ("upazila", "post_office"):
             val = rec.get(field, "")
             if not val:
@@ -1608,11 +1656,19 @@ def scan_records(base, records, suspects, bad_chars):
                     reasons.append(x)
             if not reasons:
                 continue
-            suspects.append(f"{base}.pdf | {vno} | {field} | {visible(val)} | {'; '.join(reasons)}")
+            add(field, val, "; ".join(reasons))
             for ch in val:
                 o = ord(ch)
                 if not (0x0980 <= o <= 0x09FF or ch in _OK_PUNCT or ch.isdigit()):
                     bad_chars.setdefault(ch, [0, visible(val)])[0] += 1
+        # এই রেকর্ডে সমস্যা থাকলে শুধু ওই পেজটি আলাদা PDF হিসেবে সেভ
+        if ctx and ctx.get("dir") and page and len(SUSPECT_ITEMS) > n0:
+            pdf_stem = os.path.splitext(os.path.basename(ctx.get("pdf", base)))[0]
+            rel = os.path.join(safe_filename(ctx.get("group", "")) if ctx.get("group") else "_root",
+                               f"{safe_filename(pdf_stem)}_p{page}.pdf")
+            ok = save_suspect_page(ctx["zip"], ctx["entry"], page, os.path.join(ctx["dir"], rel))
+            for it in SUSPECT_ITEMS[n0:]:
+                it["page_pdf"] = rel.replace(os.sep, "/") if ok else ""
 
 
 def build_report(suspects, bad_chars, total_records=None, total_pdfs=None):
@@ -1628,7 +1684,7 @@ def build_report(suspects, bad_chars, total_records=None, total_pdfs=None):
         for ch, (cnt, example) in sorted(bad_chars.items(), key=lambda x: -x[1][0]):
             lines.append(f"  '{visible(ch)}'  U+{ord(ch):04X}  — {cnt} বার  — উদাহরণ: {example}")
         lines.append("")
-    lines.append(f"সন্দেহজনক রেকর্ড: মোট {len(suspects)}টি (ফাইল | ভোটার নং | ফিল্ড | মান | কারণ)")
+    lines.append(f"সন্দেহজনক রেকর্ড: মোট {len(suspects)}টি (ফাইল | পেজ | ক্রম | ভোটার নং | ফিল্ড | মান | কারণ)")
     lines += suspects[:2000]
     if len(suspects) > 2000:
         lines.append(f"...এবং আরও {len(suspects) - 2000}টি")
@@ -1967,7 +2023,28 @@ class LiveBox:
 pdf_total = [None]      # মোট PDF সংখ্যা (রিপোর্টের জন্য)
 
 
-def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_chars, glyph_imgs, glyph_tried, limit=0):
+def group_of(name):
+    """ PDF-এর পথ থেকে গ্রুপ (ZIP-এর ভেতরের প্রথম ফোল্ডার বা ভেতরের ZIP-এর নাম) বের করে।
+        ZIP-এর সরাসরি (ফোল্ডারের বাইরের) PDF-এর গ্রুপ = "" """
+    parts = [x for x in name.replace("\\", "/").split("/") if x]
+    if len(parts) <= 1:
+        return ""
+    g = parts[0]
+    if g.lower().endswith(".zip"):
+        g = g[:-4]
+    return g.strip()
+
+
+_BAD_FN = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+def safe_filename(g):
+    g = _BAD_FN.sub("_", g).strip(" .")
+    return g or "voters"
+
+
+def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_chars, glyph_imgs, glyph_tried, limit=0,
+                   groups_out=None, suspect_dir=None):
     """ ZIP প্রসেস করে ইউনিক রেকর্ডের তালিকা ফেরত দেয়। limit>0 হলে প্রথম কয়েকটি PDF টেস্ট করে। """
     global _PROG_CB
     if not zipfile.is_zipfile(src_path):
@@ -1997,18 +2074,21 @@ def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_ch
             sizes = [zf0.getinfo(n).file_size for n in pdf_files]
     except Exception:
         sizes = [0] * total
+    grp = [group_of(n) for n in pdf_files]            # প্রতিটি PDF কোন ফোল্ডারের
+    n_groups = len(set(grp))
     workers = max(1, min(WORKERS, total))
     print()
     print_box([
         [(" FOUND ", C_GREEN), ("ZIP FILE: ", None), (os.path.basename(src_path), C_YELLOW)],
         [(" PDF FILES ", C_CYAN), (str(total), C_GREEN), (" found inside the ZIP", None)],
+        [(" FOLDERS ", C_CYAN), (str(n_groups), C_GREEN), (" (one JSON per folder)" if n_groups > 1 else "", None)],
         [(" DEVICE ", C_CYAN), ("Parallel processing: ", None), (f"{workers} CPU CORE", C_CYAN)],
         [(" Starting extractor...", C_YELLOW)],
     ])
     print()
 
     box = LiveBox(total, workers, base_unique)
-    live_seen = set(seen_global)
+    live_seen = collections.defaultdict(lambda: set(seen_global))   # প্রতি ফোল্ডারে আলাদা ডুপ্লিকেট-হিসাব
     results = {}                      # index -> (records, error)
     name_to_idx = {n: i for i, n in enumerate(pdf_files)}
 
@@ -2024,12 +2104,13 @@ def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_ch
         results[i] = (records, error)
         new_count = 0
         if not error:
+            lseen = live_seen[grp[i]]
             for rec in records:
                 v = rec.get("voter_no")
                 if v:
-                    if v in live_seen:
+                    if v in lseen:
                         continue
-                    live_seen.add(v)
+                    lseen.add(v)
                 new_count += 1
         box.finish(i, show_name(i), new_count, error)
 
@@ -2112,6 +2193,7 @@ def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_ch
 
     # ---- ৩) নির্ধারিত ক্রমে (PDF এর নামের ক্রম) ডুপ্লিকেট বাদ ও সন্দেহজনক লেখা যাচাই ----
     out_records, failed, empty = [], [], []
+    seen_by_g = collections.defaultdict(lambda: set(seen_global))
     for i, n in enumerate(pdf_files):
         records, err = results[i]
         base = show_name(i)
@@ -2122,15 +2204,18 @@ def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_ch
         for rec in records:
             v = rec.get("voter_no")
             if v:
-                if v in seen_global:
+                if v in seen_by_g[grp[i]]:
                     continue
-                seen_global.add(v)
+                seen_by_g[grp[i]].add(v)
             new_recs.append(rec)
         if not new_recs:
             empty.append(base)
             continue
         out_records.extend(new_recs)
-        scan_records(base, new_recs, suspects, bad_chars)
+        if groups_out is not None:
+            groups_out.setdefault(grp[i], []).extend(new_recs)
+        scan_records((grp[i] + "/" + base) if grp[i] else base, new_recs, suspects, bad_chars,
+                     ctx={"zip": work_zip, "entry": n, "group": grp[i], "pdf": base, "dir": suspect_dir})
         # নতুন অজানা অক্ষর পেলে এই PDF এর ফন্ট থেকে তার আকৃতি এঁকে রাখা
         if HAVE_GLYPH_IMG:
             new_unknown = [c for c in bad_chars
@@ -2210,13 +2295,15 @@ def main():
         print(f"{C_YELLOW}STRICT MODE: unfixable/empty fields will be set to '-'.{C_RESET}")
 
     suspects, bad_chars = [], {}
+    groups = {}
     glyph_imgs, glyph_tried = {}, collections.Counter()
     tmp_dir = tempfile.mkdtemp(prefix="voter_")
     all_records, failed, empty = [], [], []
     try:
         all_records, failed, empty = process_source(zip_path, tmp_dir, set(), 0,
                                                     suspects, bad_chars, glyph_imgs, glyph_tried,
-                                                    limit=args.limit)
+                                                    limit=args.limit, groups_out=groups,
+                                                    suspect_dir=os.path.join(out_dir, "suspect_pages"))
     except Exception as e:
         logging.error(f"Error reading ZIP file: {e}", exc_info=True)
         print(f"\n{C_RED}[Error] Failed to read the ZIP file: {e}{C_RESET}")
@@ -2226,20 +2313,37 @@ def main():
         gc.collect()
 
     print(f"\n{C_GREEN}Finished.{C_RESET} Saving data...")
-    write_json(os.path.join(out_dir, OUTPUT_NAME), all_records)
-    print(f"{C_GREEN}[Saved]{C_RESET} {C_YELLOW}{os.path.join(out_dir, OUTPUT_NAME)}{C_RESET}")
+    # প্রতিটি ফোল্ডারের জন্য আলাদা JSON (নাম = ZIP-এর ভেতরের ফোল্ডারের নাম)
+    zip_stem = os.path.splitext(os.path.basename(zip_path))[0]
+    used_names, written = set(), []
+    if not groups:
+        groups = {"": []}
+    for g, recs in groups.items():
+        fn = (safe_filename(g) if g else safe_filename(zip_stem)) + ".json"
+        k = 2
+        while fn.lower() in used_names:
+            fn = f"{safe_filename(g) if g else safe_filename(zip_stem)}_{k}.json"
+            k += 1
+        used_names.add(fn.lower())
+        write_json(os.path.join(out_dir, fn), recs)
+        written.append((fn, len(recs)))
+        print(f"{C_GREEN}[Saved]{C_RESET} {C_YELLOW}{os.path.join(out_dir, fn)}{C_RESET}  ({len(recs):,})")
     rows = [
         [(" FINISHED", C_GREEN + C_BOLD)],
-        [(" [OK] ", C_GREEN), (f"{len(all_records):,} unique records saved", None)],
-        [(f" File: output/{OUTPUT_NAME}", C_YELLOW)],
+        [(" [OK] ", C_GREEN), (f"{len(written)} JSON file(s), {len(all_records):,} records", None)],
     ]
+    for idx, (fn, cnt) in enumerate(written, 1):
+        rows.append([(f" {idx}. ", C_CYAN), (f"{cnt:,} -> {fn}", C_YELLOW)])
 
     # suspect_report.txt সবসময় তৈরি হয় (সন্দেহজনক না থাকলেও) — নতুন PDF এর ভুল ধরার জন্য
     try:
         with open(os.path.join(out_dir, "suspect_report.txt"), "wb") as f:
             f.write(build_report(suspects, bad_chars, len(all_records), pdf_total[0]))
+        if SUSPECT_ITEMS:
+            write_json(os.path.join(out_dir, "suspect.json"), SUSPECT_ITEMS)
         if suspects:
             rows.append([(" [SUSPECT] ", C_YELLOW), (f"{len(suspects)} items -> suspect_report.txt", None)])
+            rows.append([(" ", None), (f"suspect.json + suspect_pages/ ({len(_PAGE_CACHE['saved'])} pages)", C_YELLOW)])
         else:
             rows.append([(" [SUSPECT] ", C_GREEN), ("none found -> suspect_report.txt", None)])
     except Exception as re_:
