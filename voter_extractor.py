@@ -2042,28 +2042,10 @@ def group_of(name):
 
 
 def assign_groups(names):
-    """ সব PDF-এর গ্রুপের তালিকা (names-এর ক্রমে)। ZIP-এর ভেতরে সব কিছু একটাই মোড়ক-ফোল্ডারে থাকলে
-        (যেমন "voters/কক্সবাজার-২/..", "voters/কক্সবাজার-৩/..") মোড়কটি বাদ দিয়ে তার ভেতরের ফোল্ডারগুলোকে গ্রুপ ধরে। """
-    parts = [[x for x in n.replace("\\", "/").split("/") if x] for n in names]
-
-    def groups_at(depth):
-        out = []
-        for p in parts:
-            g = p[depth] if len(p) > depth + 1 else ""
-            if g.lower().endswith(".zip"):
-                g = g[:-4]
-            out.append(g.strip())
-        return out
-
-    cur = groups_at(0)
-    # সবাই একটাই (মোড়ক) ফোল্ডারে থাকলে ভেতরে নামতে থাকে, যতক্ষণ না ২টি বা বেশি আলাদা ফোল্ডার পাওয়া যায়
-    d = 0
-    while d < 4 and parts and len(set(groups_at(d))) == 1 and all(len(p) > d + 1 for p in parts):
-        d += 1
-        nxt = groups_at(d)
-        if len(set(nxt) - {""}) >= 2:
-            return nxt
-    return cur
+    """ প্রতিটি PDF-এর গ্রুপ = ZIP-এর সরাসরি (সবচেয়ে ওপরের) ফোল্ডারের নাম।
+        ওই ফোল্ডারের ভেতরে যত সাব-ফোল্ডারই থাকুক, সব মিলে একটাই JSON হবে।
+        (ভেতরের ZIP হলে .zip বাদ দিয়ে তার নাম; ফোল্ডারের বাইরের PDF-এর গ্রুপ = "") """
+    return [group_of(n) for n in names]
 
 
 _BAD_FN = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
