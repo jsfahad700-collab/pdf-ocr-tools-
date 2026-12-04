@@ -2030,26 +2030,15 @@ pdf_total = [None]      # মোট PDF সংখ্যা (রিপোর্�
 
 
 def group_of(name):
-    """ PDF-এর পথ থেকে গ্রুপ-কী বের করে:
-        - ফোল্ডারের বাইরের (সরাসরি ZIP-এর ভেতরের) PDF-এর গ্রুপ = ""
-        - একটিমাত্র লেভেল ফোল্ডারের ভেতরে PDF থাকলে গ্রুপ = "টপফোল্ডার"
-        - টপফোল্ডারের ভেতরে সাব-ফোল্ডার থাকলে গ্রুপ = "টপফোল্ডার/সাবফোল্ডার"
-          (সাব-ফোল্ডারের আরও ভেতরে ফোল্ডার থাকলেও সবসময় দ্বিতীয় লেভেলের নামেই ধরা হয়)
-        এই কী পরে build_final_groups() প্রতিটি সাব-ফোল্ডারকে আলাদা JSON-এ ভাগ করে। """
-    parts = [x for x in name.replace("\\", "/").split("/") if x]
+    """ PDF কোন JSON-এ যাবে: ZIP-এর ভেতরের একদম প্রথম ফোল্ডারের নাম।
+        তার ভেতরে যত সাব-ফোল্ডার/ফাইল থাকুক, সব একই গ্রুপে। ফোল্ডারের বাইরের PDF-এর গ্রুপ = "" """
+    parts = [x for x in name.replace("\\", "/").split("/") if x and x != "."]
     if len(parts) <= 1:
         return ""
     top = parts[0]
     if top.lower().endswith(".zip"):
         top = top[:-4]
-    top = top.strip()
-    if len(parts) == 2:
-        return top
-    sub = parts[1]
-    if sub.lower().endswith(".zip"):
-        sub = sub[:-4]
-    sub = sub.strip()
-    return f"{top}/{sub}"
+    return top.strip()
 
 
 def assign_groups(names):
@@ -2057,40 +2046,11 @@ def assign_groups(names):
     return [group_of(n) for n in names]
 
 
-_BN_DIGIT_MAP = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
-
-
-def to_bengali_digits(n):
-    """ ইংরেজি সংখ্যা -> বাংলা অঙ্ক (যেমন 1 -> '১', 12 -> '১২')। """
-    return str(n).translate(_BN_DIGIT_MAP)
-
-
 def build_final_groups(raw_groups, zip_stem):
-    """ group_of()-এর কী ধরে জমা হওয়া raw_groups (key -> records) থেকে
-        আউটপুট JSON-এর জন্য চূড়ান্ত নাম (name -> records) বানায়:
-          ""        (ফোল্ডারের বাইরের PDF)           -> zip_stem
-          "টপ"       (ওই টপ-ফোল্ডারে সাব-ফোল্ডার নেই)   -> "টপ"                    (আগের আচরণ অপরিবর্তিত)
-          "টপ/সাব"   (এক/একাধিক সাব-ফোল্ডার)          -> "টপ ১", "টপ ২", ...        (প্রতিটি সাব-ফোল্ডার আলাদা, নামের প্রাকৃতিক ক্রমে বাংলা সংখ্যা)
-        টপ-ফোল্ডারের একদম সরাসরি PDF (কোনো সাব-ফোল্ডারের বাইরে) থাকলে সেগুলো আলাদাভাবে "টপ"
-        নামেই থেকে যায়, আর তার পাশাপাশি প্রতিটি সাব-ফোল্ডার নম্বর পেয়ে আলাদা JSON হয়। """
+    """ গ্রুপ -> রেকর্ড থেকে JSON-এর নাম -> রেকর্ড। ফোল্ডারের বাইরের PDF যায় <zip_stem>.json-এ। """
     out = collections.OrderedDict()
-    tops_with_subs = set()
-    for g in raw_groups:
-        if "/" in g:
-            tops_with_subs.add(g.split("/", 1)[0])
-
     for g, recs in raw_groups.items():
-        if "/" in g:
-            continue  # নিচে আলাদাভাবে হ্যান্ডেল হবে
-        key = g if g else zip_stem
-        out.setdefault(key, []).extend(recs)
-
-    for top in sorted(tops_with_subs, key=natural_key):
-        subs = {g.split("/", 1)[1]: recs for g, recs in raw_groups.items()
-                if g.startswith(top + "/")}
-        for idx, sub in enumerate(sorted(subs, key=natural_key), start=1):
-            name = f"{top} {to_bengali_digits(idx)}"
-            out.setdefault(name, []).extend(subs[sub])
+        out.setdefault(g or zip_stem, []).extend(recs)
     return out
 
 
@@ -2133,7 +2093,7 @@ def process_source(src_path, tmp_dir, seen_global, base_unique, suspects, bad_ch
             sizes = [zf0.getinfo(n).file_size for n in pdf_files]
     except Exception:
         sizes = [0] * total
-    grp = assign_groups(pdf_files)            # প্রতিটি PDF কোন ফোল্ডারের
+    grp = assign_groups([disp_map.get(n, n) for n in pdf_files])   # প্রতিটি PDF কোন ফোল্ডারের
     n_groups = len(set(grp))
     workers = max(1, min(WORKERS, total))
     print()
@@ -2374,7 +2334,7 @@ def main():
     zip_stem = os.path.splitext(os.path.basename(zip_path))[0]
     if not groups:
         groups = {"": []}
-    final_groups = build_final_groups(groups, zip_stem)  # সাব-ফোল্ডার থাকলে আলাদা-আলাদা (১, ২, ...) JSON-এ ভাগ করে
+    final_groups = build_final_groups(groups, zip_stem)  # প্রতিটি টপ-ফোল্ডারের জন্য একটি JSON
     used_names, written = set(), []
     for name, recs in final_groups.items():
         fn = safe_filename(name) + ".json"
